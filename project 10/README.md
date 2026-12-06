@@ -1,12 +1,11 @@
+# BINF6250 - Project 10
+
 # Introduction
-Description of the project
+When we are working with genomic data, we rarely have the luxury of knowing the underlying ground truth; we can observe sequence read depths or emission symbols, but the actual biological states (like normal copy number versus a deletion) remain hidden. This project is built around the **Baum-Welch algorithm** to solve this exact problem: `how to train an HMM when you have no state labels to count`. Rather than forcing a hard choice on the most likely path, Baum-Welch relies on "soft counting"; it uses the **Forward-Backward algorithm (the E-step)** to calculate posterior probabilities across every possible path, splitting each transition and emission into fractional expected counts. It then **normalizes those expectations (the M-step)** to update the model's transition and emission matrices. By iteratively repeating this cycle, the algorithm progressively refines the model's parameters, climbing the likelihood curve until the estimates settle on a stable, data-driven solution.
 
 # Pseudocode
-Put pseudocode in this box:
 
 ```
-# KEEP
-
 CLASS HiddenMarkov
 
     CONSTRUCTOR(init_probs, trans_probs, emit_probs)
@@ -23,24 +22,24 @@ CLASS HiddenMarkov
 
         VERIFY each probability vector/row sums to 1.0 (within 1e-9)
 
-
     METHOD validate_model()
         VERIFY states is non-empty and matches keys in trans_probs and emit_probs
         VERIFY alphabet is non-empty
         CALL check_probabilities() on initial, transition, and emission distributions
 
-
     METHOD check_probabilities(probabilities, name)
+        # used on the input dictionaries
         VERIFY every probability is within [0, 1] and sums to 1.0 (within 1e-9)
 
+    METHOD check_array_probabilities(probabilities, name)
+        # used on the numpy arrays after each Baum-Welch M-step
+        VERIFY every probability is within [0, 1] and sums to 1.0 (within 1e-9)
 
     HELPER _log(probability)
         RETURN -inf if probability == 0, otherwise ln(probability)
 
-
     HELPER _sym(symbol)
         RETURN column index of symbol from symbol_idx
-
 
     METHOD check_observations(observations)
         IF observations is empty
@@ -48,13 +47,11 @@ CLASS HiddenMarkov
         IF any symbol is outside alphabet
             RAISE ValueError
 
-
     METHOD log_sum_exp(values)
         largest = maximum of values
         IF largest is -inf
             RETURN -inf
         RETURN largest + ln(sum of exp(value - largest) for each value)
-
 
     METHOD fill_table(observations, algorithm)
         CALL check_observations(observations)
@@ -90,18 +87,9 @@ CLASS HiddenMarkov
                         RAISE ValueError
 
         RETURN scores, previous
-
-
-    # TODO: DISCUSS
-    # Our existing model validation works on dictionaries.
-    # Baum-Welch will update the numpy probability arrays.
-    # Decide whether to add a separate method to validate
-    # the updated arrays or reuse check_probabilities().
 ```
 
 ```
-# KEEP - if we are keeping this 
-
 CLASS Viterbi EXTENDS HiddenMarkov
 
     METHOD viterbi(observations)
@@ -129,8 +117,6 @@ CLASS Viterbi EXTENDS HiddenMarkov
 ```
 
 ```
-# KEEP
-
 CLASS ForwardBackward EXTENDS HiddenMarkov
 
     METHOD forward(observations)
@@ -146,7 +132,6 @@ CLASS ForwardBackward EXTENDS HiddenMarkov
                 RAISE ValueError (no valid path)
 
         RETURN log_alpha, log_px
-
 
     METHOD backward(observations)
         CALL check_observations(observations)
@@ -185,7 +170,6 @@ CLASS ForwardBackward EXTENDS HiddenMarkov
 
         RETURN log_beta, log_px
 
-
     METHOD forward_backward(observations, tolerance = 1e-6)
 
         IF tolerance < 0
@@ -217,101 +201,183 @@ CLASS ForwardBackward EXTENDS HiddenMarkov
 
         RETURN posterior, log_alpha, log_beta, log_px_forward
 
-
-    # NOTE FOR PROJECT 10:
-    # posterior is our gamma matrix.
-    # We already return everything needed to calculate xi.
-    # No need to change the return statement.
+    # posterior is gamma; together with log_alpha, log_beta and log_px
+    # it is everything Baum-Welch needs, so this method is unchanged
 ```
 
 ```
-# TODO: ADD Baum-Welch class
-
 CLASS BaumWelch EXTENDS ForwardBackward
 
-    METHOD calculate_xi()
-        reuse forward and backward matrices
-        create xi array with shape (N-1, K, K)
-        calculate probability of each possible transition
-        convert from log space
+    HELPER _as_sequence_list(sequences)
+        IF sequences is a single string
+            RETURN [sequences]
+        RETURN sequences as a list
+
+    METHOD calculate_xi(observations, log_alpha, log_beta, log_px, tolerance = 1e-6)
+        create xi[max(N - 1, 0), K, K] filled with 0.0
+        # 0 or 1 observation -> no transitions -> empty xi
+
+        FOR position t from 0 to N - 2
+            create log_xi_t[K, K] filled with -inf
+
+            FOR each state index i
+                FOR each state index j
+                    log_xi_t[i, j] = log_alpha[i, t]
+                                     + _log(trans_probs[i, j])
+                                     + _log(emit_probs[j, _sym(observations[t + 1])])
+                                     + log_beta[j, t + 1]
+                                     - log_px
+
+            xi[t] = exp(log_xi_t)
+
+            VERIFY sum of xi[t] is close to 1.0 (within tolerance)
+
         RETURN xi
 
+    METHOD expectation_step(observation_sequences, tolerance = 1e-6)
+        create init_counts[K], trans_counts[K, K], emit_counts[K, M] filled with 0.0
+        total_ll = 0.0
 
-    METHOD expectation_step()
-        initialize expected initial, transition and emission counts
+        FOR each observations in _as_sequence_list(observation_sequences)
+            IF observations is empty
+                SKIP to next sequence
 
-        FOR each observation sequence
-            CALL forward_backward() to get gamma
-            CALL calculate_xi()
+            gamma, log_alpha, log_beta, log_px = forward_backward(observations, tolerance)
+            total_ll = total_ll + log_px
 
-            use gamma to collect initial and emission counts
-            use xi to collect transition counts
+            xi = calculate_xi(observations, log_alpha, log_beta, log_px, tolerance)
 
-        pool expected counts across all sequences
+            FOR position t from 0 to N - 2
+                VERIFY xi[t] summed over next states equals gamma[:, t]
 
-        RETURN expected counts
+            init_counts  += gamma[:, 0]
+            trans_counts += xi summed over positions
+            FOR position t from 0 to N - 1
+                emit_counts[:, _sym(observations[t])] += gamma[:, t]
 
+        # counts from all sequences are pooled by adding them
+        RETURN init_counts, trans_counts, emit_counts, total_ll
 
-    METHOD maximization_step()
-        add pseudocounts to expected counts
-        normalize initial counts
-        normalize each row of transition and emission counts
-        update model probabilities
+    METHOD maximization_step(init_counts, trans_counts, emit_counts, pseudocount = 0.01)
+        IF pseudocount < 0
+            RAISE ValueError
 
+        add pseudocount to every expected count
+        copy current probabilities (kept for any row whose total is 0)
 
-    METHOD total_log_likelihood()
-        FOR each observation sequence
-            CALL forward()
-            add sequence log-likelihood to total
+        new_init_probs = init_counts / sum(init_counts)
+        FOR each state index i
+            new_trans_probs[i] = trans_counts[i] / sum(trans_counts[i])
+            new_emit_probs[i]  = emit_counts[i] / sum(emit_counts[i])
 
-        RETURN total log-likelihood
+        CALL check_array_probabilities() on the new initial vector and every new row
+        replace model probabilities with the new arrays
 
+    METHOD total_log_likelihood(observation_sequences)
+        total_ll = 0.0
+        FOR each observations in _as_sequence_list(observation_sequences)
+            _, log_px = forward(observations)
+            total_ll = total_ll + log_px
+        RETURN total_ll
 
-    METHOD baum_welch()
-        set tolerance, pseudocount and maximum iterations
-        calculate starting log-likelihood
+    METHOD baum_welch(sequences, max_iter = 100, tol = 1e-6, pseudocount = 0.01)
+        IF max_iter < 1 OR tol < 0 OR pseudocount < 0
+            RAISE ValueError
 
-        REPEAT until convergence or maximum iterations
-            CALL expectation_step()
-            CALL maximization_step()
+        sequences = _as_sequence_list(sequences) with empty sequences removed
+        IF no sequences remain
+            RAISE ValueError
 
-            calculate new total log-likelihood
-            compare with previous log-likelihood
-            record likelihood and improvement
+        history = empty list
+        converged = FALSE
 
-            IF significant decrease in likelihood
-                # TODO: decide how to handle this
+        REPEAT max_iter times
+            # E-step also returns the likelihood of the current model,
+            # so Forward is not run a second time
+            init_counts, trans_counts, emit_counts, current_ll = expectation_step(sequences)
 
-            IF absolute change is below tolerance
-                STOP
+            IF history is not empty
+                change = current_ll - last value in history
 
-        RETURN updated probabilities and likelihood history
+                IF change < -tol
+                    WARN (likelihood decreased)
 
+                append current_ll to history
 
-# TODO: DISCUSS
+                IF |change| < tol
+                    converged = TRUE
+                    STOP
 
-- Do we want xi to be (N-1, K, K) or (K, K, N-1)?
-- Can we reuse our existing validation methods?
-- How do we handle multiple observation sequences?
-- What pseudocount and tolerance should we use?
-- What should we do if likelihood decreases?
-- How should we handle empty sequences and zero-count rows?
-- Can we avoid recalculating Forward unnecessarily?
-- What exactly should Baum-Welch return?
+            ELSE
+                append current_ll to history
+
+            maximization_step(init_counts, trans_counts, emit_counts, pseudocount)
+
+        IF not converged
+            # the last M-step has not been scored yet
+            append total_log_likelihood(sequences) to history
+
+        # model probabilities are updated in place
+        RETURN history, converged
 ```
 
+# Questions to Consider
+1. How many *transitions* are there in a sequence of length $N$? Given that $\xi$ is indexed by a position *and* a pair of states, what shape must it really be?
+The numbers of transition is N - 1. 
+To store every value, the data structure must accommodate: 1. The transition position index(i). Running accross all transitions in the sequence, from i = 1 to i = N - 1, 2. the origin state(k) - running over all  |S| hidden states at position i and 3. the destination state(l) - running over all  |S| hidden states at position i + 1. Shape = (N -1) x |S| x |S|
+
+2. If you summed $\xi_t(i, j)$ over $j$, what familiar quantity should you get back? Why is that a useful check?
+When we sum the transition over the destination state l, we will be getting the single-posistion "state posterior probability". Checking that is primary "unit test" and "invariant check". It cathces Off-by-one index errors, matrix transposition bugs and verifies normalization and underflow scaling.
+
+ 
+3. With labelled data you would count transitions directly. What is the expected-count analogue, built from $\xi$, and what do you divide it by? With unlabeled data, the direct tally is replaced by the expected transition count $A_{kl}$:
+$$A_{kl} = \sum_{i=1}^{N - 1} \xi_i(k, l)$$
+At each step $i$, $\xi_i(k, l)$ gives the posterior probability of moving from state $k$ to state $l$. Summing these probabilities across all sequence positions $i$ yields the expected number of $k \to l$ transitions.
+We need to divide it by the **total expected transitions** that are leaving the state $k$ into any next state $m$.
+$$a_{kl} = \frac{A_{kl}}{\sum_{m \in S} A_{km}}$$
+
+4. The two sentences at the start of the paragraph above are in tension. Which one should you believe, and what should your program do if it observes a decrease?
+We are going to follow Dempster and Baum option, where they proce that each EM iteraction can never decrease the likelihood of the data. 
+In exact arithmetic, each iteration of Baum-Welch/EM is guaranteed to necer decrease the log-likelehood.
+$$\log P(x \mid \hat{\lambda}) \ge \log P(x \mid \lambda)$$
+During the E-step, the algorithm constructs a tight lower bound to the log-likelilhood curve using jensen's inequality: during the M-step, it climbs to the analytical maximum of that lower bound. Becuase the lower bound touches the trye likelihoos curve at the current parameter estimate and is maximized at the new parameter estimate, the trye likelihood must either increase or remain identical.
+If a decrease is observed, never ignore it. Implement a defensive check and define a tiny numeral tolerance(Machine Epsilon) 
+$$\Delta = \log P(x \mid \lambda^{(t+1)}) - \log P(x \mid \lambda^{(t)})$$
+
+5. Pseudocounts are added in the M-step to prevent zero probabilities. Do they change what EM is maximizing? Could they, in principle, explain a tiny decrease in the raw likelihood? They do change what EM is maximizing. Pseudocounts pull probabilities away from sharp empirical extremes (0.0 or 1.0) and bias them towards a more uniform distribution. Between t and t + 1.
+
+6. EM is guaranteed to improve, not to find the best answer. What does "a local optimum" mean here, and how could you gain confidence that your result is not a poor one? The marginal log-likehood is non convex, it contains multiple peaks, ridges and valleys. Because Baum-Welch is a greedy, hill-climbing procedure with no mechanism to step downhill, where you start completely dictates which hill you climb.
+To gain confidence that your result is not a poor one we would need to follow few steps:
+a. Manu ramdom restarts with biologically imformed and data-driven starts where we can run a fast clustering first on the observation data to compute sensible starting transition and emission estimates.
+b. Global search followed by Local Refinement. Use simulated Annealing to explore the parameter spaces globally and identify a strong staring point, since it can accept worse solutions with a certain probabillity to juno iyt of local traps, then use Baum-Welch's fast local convergence to polush the solution to the top of the peak.
+c. Avoid starting symmetries and zeros. Break symmetry, if both hidden states are initialized with identical emission or transition distribution. Use pseudocounts to prevent the hit of exact zero. 
+d Validate on help-out data and inspect the states with cross validation and biological sanity check and label swithing.
+
+7. Why pool counts rather than averaging the parameters estimated from each sequence separately? When would the two approaches give different answers? Pooling counts is the mathematically exact Maximum Likelihood Estimator (MLE). Averaging individual sequence probabilities is a heuristic that does not maximize data likelihood.If you estimate parameters for each sequence separately and average them, each sequence gets equal weight (50/50), giving the noisy 2-step estimate the same influence as the high-confidence 1,000-step estimate. Pooling counts automatically weights each sequence proportional to its actual information content (the total visits to state $k$). Averaging their parameters directly would average Normal parameters with Deletion parameters, collapsing both states into an uninformative hybrid. In contrast, pooling counts inside a single Baum-Welch loop forces all sequences to align to the same state definitions at every iteration
+
+8. What is the log-likelihood of a set of independent sequences in terms of the log-likelihoods of each one? The log-likelihood of a set of independent sequences is simply the sum of their individual log-likelihoods.
+
 # Successes
-Description of the team's learning points
 
 # Struggles
-Description of the stumbling blocks the team experienced
 
 # Personal Reflections
-## Group Leader
-Group leader's reflection on the project
+## Group Leader: 
 
-## Other member
-Other members' reflections on the project
+## Other member: Graziano 
+The learning curve on this project was steep, and the mathematical concepts took a while to sink in. Working through the Questions to Consider gave me a much better understanding of the algorithm. They showed me what the calculations can and cannot do, and what to do when something goes wrong, such as the log-likelihood decreasing between iterations. They also showed me why pseudocounts matter: they keep the probabilities from collapsing to extreme values of exactly 0.0 or 1.0, which would otherwise trap the model.
+As always, I want to emphasize how important teamwork was in this process. We made it a group activity at set times, so we could brainstorm ideas and troubleshoot problems together.
+
+## Other member: 
 
 # Generative AI Appendix
-As per the syllabus
+
+The appendix entry must contain:
+Description of which generative AI was used and its version.
+
+The entire prompt that was used to generate the content.
+
+An explanation of how it was used .
+
+
+A justification for why generative AI was used.
