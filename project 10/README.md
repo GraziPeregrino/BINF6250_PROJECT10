@@ -358,8 +358,12 @@ d Validate on help-out data and inspect the states with cross validation and bio
 8. What is the log-likelihood of a set of independent sequences in terms of the log-likelihoods of each one? The log-likelihood of a set of independent sequences is simply the sum of their individual log-likelihoods.
 
 # Successes
+* **Baum-Welch Output**: We were able to produce the plot of the number of iterations and the log-likelihood from the sample data provided.
+* **Object Oriented Programming**: We were able to continue using objected oriented programming and utilizing inheritance to build a child node of the Forward-Backward algorithm to conduct the Baum-Welch Algorithm. 
 
 # Struggles
+* **Conceptualization**: The Baum-Welch algorithm is complicated and has many steps to identify the hidden states and the model. During our live sessions, we would collectively spend a large amount of time to comprehend the mechanics of this algorithm and how to translate it into code.
+* **Tolerance and pseudocount values**: To determine these values, there was a great amount of uncertainty. Tolerance for the Baum-Welch uses the same value as Forward-Backward. The pseudocount values were discussed during our live meetings.
 
 # Personal Reflections
 ## Group Leader: 
@@ -368,16 +372,15 @@ d Validate on help-out data and inspect the states with cross validation and bio
 The learning curve on this project was steep, and the mathematical concepts took a while to sink in. Working through the Questions to Consider gave me a much better understanding of the algorithm. They showed me what the calculations can and cannot do, and what to do when something goes wrong, such as the log-likelihood decreasing between iterations. They also showed me why pseudocounts matter: they keep the probabilities from collapsing to extreme values of exactly 0.0 or 1.0, which would otherwise trap the model.
 As always, I want to emphasize how important teamwork was in this process. We made it a group activity at set times, so we could brainstorm ideas and troubleshoot problems together.
 
-## Other member: 
+## Other member: Kailey 
+Out of all of the algorithms we have learned this semester, this was truly the algorithm that had my head banging against the wall when trying to comprehend it. Each step had its own sub-steps which made it difficult for me to piece together and each resource had its own convention of naming the variables. Time was definitely a limitation when learning this algorithm. After reviewing the resources, the best-method for my understand was walking through the class example by hand on my own. 
+
+The live sessions were used to code and conceptualize the algorithm. There were many times that we had to stop to comprehend how we wanted to approach the project and how to split the steps into various methods. Through perseverance we were able to construct a cohesive code that can produce an output. 
+
+For future me, I would love to spend additional time learning this algorithm and being able to navigate different approaches to coding, how to efficiently train the model and how scale the data for the model to input larger sets of data. I would also love to compare our outputs to other HMM tools to view what parameters and outputs each tool has. 
 
 # Generative AI Appendix
-
-The appendix entry must contain:
-Description of which generative AI was used and its version.
-
-The entire prompt that was used to generate the content.
-
-An explanation of how it was used .
-
-
-A justification for why generative AI was used.
+Kailey:
+Anthropic. (Year). Claude [Large language model]. https://claude.ai
+*Use*: To comprehend the algorithm, such as determining tolerance values, how to plot using the module matplotlib and for formatting the MD file. 
+*Justification*: The E and M step was the most confused for me. I asked Claude to break down the steps for me and how to approach organizing each step in the code. This was the first time using matplotlib that was not used as a driver code for us. I used Claude as an assistant in learning how to plot the graph and add the correct formatting. The mathematical equations and variables that use Greek letters were difficult to format, but AI provided responses in how to plot it and made me a cheat sheet for future reference. 
