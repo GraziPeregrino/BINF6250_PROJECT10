@@ -1,7 +1,21 @@
 # BINF6250 - Project 10
 
 # Introduction
-When we are working with genomic data, we rarely have the luxury of knowing the underlying ground truth; we can observe sequence read depths or emission symbols, but the actual biological states (like normal copy number versus a deletion) remain hidden. This project is built around the **Baum-Welch algorithm** to solve this exact problem: `how to train an HMM when you have no state labels to count`. Rather than forcing a hard choice on the most likely path, Baum-Welch relies on "soft counting"; it uses the **Forward-Backward algorithm (the E-step)** to calculate posterior probabilities across every possible path, splitting each transition and emission into fractional expected counts. It then **normalizes those expectations (the M-step)** to update the model's transition and emission matrices. By iteratively repeating this cycle, the algorithm progressively refines the model's parameters, climbing the likelihood curve until the estimates settle on a stable, data-driven solution.
+When we are working with genomic data, we rarely have the luxury of knowing the underlying ground truth; we can observe sequence read depths or emission symbols, but the actual biological states (like normal copy number versus a deletion) remain hidden. This project is built around the **Baum-Welch algorithm** to solve this exact problem: `how to train an HMM when you have no state labels to count`. Rather than forcing a hard choice on the most likely path, Baum-Welch relies on "soft counting"; it uses the **Forward-Backward algorithm (the E-step)** to calculate posterior probabilities, splitting each transition and emission into fractional expected counts. It then **normalizes those expectations (the M-step)** to update the model's initial, transition and emission probabilities. By iteratively repeating this cycle, the algorithm progressively refines the model's parameters until the estimates stabilize or the maximum number of iterations is reached.
+
+## Implementation
+
+For this project, we built upon our implementation from Projects 08 and 09. We created a new `BaumWelch` class that inherits from our `ForwardBackward` class, allowing us to reuse our existing methods rather than rewriting them.
+
+One of the main decisions we made during our live sessions was how to break down the Baum-Welch algorithm into smaller methods. We decided to separate the xi calculation, E-step, M-step and total log-likelihood calculation from the main training method. This made it easier for us to understand each step and test the individual calculations.
+
+We also added a separate method to our `HiddenMarkov` parent class to validate NumPy probability arrays after each M-step, while keeping our original dictionary validation method for model initialization.
+
+Similar to our previous projects, we continued working in log space to prevent numerical underflow. We also introduced pseudocounts to prevent probabilities from becoming permanently stuck at zero.
+
+Another consideration was how to handle multiple observation sequences. Rather than training a separate model for each sequence, we calculate the expected counts for each sequence and combine them before updating the model parameters.
+
+We made the pseudocount, convergence tolerance and maximum number of iterations adjustable so that we could experiment with different values without changing the implementation itself.
 
 # Pseudocode
 
@@ -320,6 +334,43 @@ CLASS BaumWelch EXTENDS ForwardBackward
         # model probabilities are updated in place
         RETURN history, converged
 ```
+# Notebook Usage
+
+The notebook begins with the example observation sequences and the initial, transition and emission probability dictionaries. These can be replaced with other observation sequences and starting probabilities without changing the algorithm implementation.
+
+Once the model is initialized, the user can run the individual methods to examine gamma, xi, expected counts and updated probabilities before running the complete Baum-Welch algorithm.
+
+The `baum_welch()` method allows the user to adjust three parameters:
+
+* `max_iter`: The maximum number of training iterations.
+* `tol`: The tolerance used to determine convergence.
+* `pseudocount`: The value added to the expected counts before normalization.
+
+The method updates the model's initial, transition and emission probabilities and returns the log-likelihood history and whether convergence was reached.
+
+The notebook also includes a plot of the log-likelihood across iterations, allowing the user to visualize how the likelihood changes during training.
+
+Similar to Project 09, the example usage is followed by testing and validation sections to check the correctness of our implementation.
+
+# Testing and Validation
+
+We retained our tests from Projects 08 and 09 to make sure our existing methods still worked correctly. We also added tests for the individual steps of Baum-Welch, including xi calculations, expected counts, parameter updates, pseudocounts and convergence.
+
+We tested multiple observation sequences, empty sequences, invalid inputs and different numbers of hidden states and emission symbols. We also generated sequences from a model with known parameters to see how closely Baum-Welch could recover them, accounting for possible label switching.
+
+## Hand-Calculated Example
+
+We used a small observation sequence to calculate xi and expected counts by hand and compared these values to our implementation. We also checked that xi sums to 1 at each transition position and that summing over destination states gives us gamma.
+
+## Numerical Stability, Tolerance and Pseudocount Selection
+
+We retained the numerical tolerance of 1e-6 from Project 09 for validating posterior probabilities. We also used 1e-6 as our default convergence tolerance, although these two tolerances serve different purposes.
+
+We chose a default pseudocount of 0.01 to prevent probabilities from becoming stuck at zero. Since pseudocounts can affect the log-likelihood, we tested monotonic likelihood improvement without pseudocounts.
+
+Both the convergence tolerance and pseudocount are adjustable, since different datasets and model configurations may benefit from different values.
+
+All 28 numbered tests passed successfully.
 
 # Questions to Consider
 1. How many *transitions* are there in a sequence of length $N$? Given that $\xi$ is indexed by a position *and* a pair of states, what shape must it really be?
@@ -357,16 +408,40 @@ d Validate on help-out data and inspect the states with cross validation and bio
 
 8. What is the log-likelihood of a set of independent sequences in terms of the log-likelihoods of each one? The log-likelihood of a set of independent sequences is simply the sum of their individual log-likelihoods.
 
+# Biological, Computational, Algorithmic Considerations
+
+*Biological*
+
+1. Baum-Welch allows us to estimate model parameters when the underlying biological states are unknown.
+2. The learned hidden states may not necessarily correspond to their intended biological meanings due to label switching.
+3. Although we tested our implementation using example and simulated sequences, we have not yet explored its performance on real biological data.
+
+*Computational*
+
+1. We continued working in log space to prevent numerical underflow.
+2. Unlike our previous projects, we needed to store a three-dimensional array for xi, which increases memory usage.
+3. We reused our existing Forward-Backward methods and the log-likelihood calculated during the E-step to reduce repeated computations.
+
+*Algorithmic*
+
+1. The starting probabilities can influence the final parameters since Baum-Welch is not guaranteed to find the global optimum.
+2. We had to consider how pseudocounts affect both the updated probabilities and the log-likelihood.
+3. We made the convergence tolerance, pseudocount and maximum number of iterations adjustable.
+4. We pooled expected counts across independent observation sequences before updating the model parameters.
+
 # Successes
 * **Baum-Welch Output**: We were able to produce the plot of the number of iterations and the log-likelihood from the sample data provided.
-* **Object Oriented Programming**: We were able to continue using objected oriented programming and utilizing inheritance to build a child node of the Forward-Backward algorithm to conduct the Baum-Welch Algorithm. 
+* **Object Oriented Programming**: We were able to continue using objected oriented programming and utilizing inheritance to build a child node of the Forward-Backward algorithm to conduct the Baum-Welch Algorithm.
 
 # Struggles
 * **Conceptualization**: The Baum-Welch algorithm is complicated and has many steps to identify the hidden states and the model. During our live sessions, we would collectively spend a large amount of time to comprehend the mechanics of this algorithm and how to translate it into code.
 * **Tolerance and pseudocount values**: To determine these values, there was a great amount of uncertainty. Tolerance for the Baum-Welch uses the same value as Forward-Backward. The pseudocount values were discussed during our live meetings.
 
 # Personal Reflections
-## Group Leader: 
+
+## Group Leader: Aamna
+
+I found this project quite challenging, mostly because of how much time it took me to understand how all the different steps of Baum-Welch worked together. One thing I really appreciated was being able to reuse so much of our code from Project 09. It was nice to see that some of the decisions we made in anticipation of this project actually came in handy, and we only had to go back and make minor changes to our existing methods. It made me appreciate the importance of thinking ahead when writing code, even when we don't fully know how it will be used later on. I also really enjoyed our live coding sessions, especially when we each had a slightly different understanding of the algorithm and were able to work through it together. Looking back at our earlier projects, I think we've all become a lot more comfortable discussing and questioning our programming decisions, which has been nice to see.
 
 ## Other member: Graziano 
 The learning curve on this project was steep, and the mathematical concepts took a while to sink in. Working through the Questions to Consider gave me a much better understanding of the algorithm. They showed me what the calculations can and cannot do, and what to do when something goes wrong, such as the log-likelihood decreasing between iterations. They also showed me why pseudocounts matter: they keep the probabilities from collapsing to extreme values of exactly 0.0 or 1.0, which would otherwise trap the model.
@@ -384,3 +459,6 @@ Kailey:
 Anthropic. (Year). Claude [Large language model]. https://claude.ai
 *Use*: To comprehend the algorithm, such as determining tolerance values, how to plot using the module matplotlib and for formatting the MD file. 
 *Justification*: The E and M step was the most confused for me. I asked Claude to break down the steps for me and how to approach organizing each step in the code. This was the first time using matplotlib that was not used as a driver code for us. I used Claude as an assistant in learning how to plot the graph and add the correct formatting. The mathematical equations and variables that use Greek letters were difficult to format, but AI provided responses in how to plot it and made me a cheat sheet for future reference. 
+
+Aamna:
+ I used Claude and ChatGPT to better understand the Baum-Welch algorithm, particularly how gamma and xi are used to calculate expected counts and update model parameters. I also used it during our live coding sessions to help organize our methods, work through different approaches, and understand the reasoning behind certain programming decisions, especially when looking forward and reproducibility. Towards the end of the project, I used AI to help with a merge issue and help organize and refine the README.
